@@ -89,12 +89,6 @@
   cursor: default;
 }
 
-.anki-llm-checker-status {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #c3ccdb;
-}
-
 .anki-llm-checker-result {
   margin-top: 10px;
   border-top: 1px solid #39445a;

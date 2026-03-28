@@ -12,6 +12,7 @@ from aqt.qt import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QTextEdit,
     QVBoxLayout,
 )
 
@@ -58,7 +59,20 @@ class SettingsDialog(QDialog):
         self.max_tokens_input.setValue(int(config.get("max_output_tokens", 1024) or 1024))
         form.addRow("Max output tokens", self.max_tokens_input)
 
+        self.clear_input_checkbox = QCheckBox("Clear answer input automatically on next card")
+        self.clear_input_checkbox.setChecked(bool(config.get("clear_input_on_next_card", True)))
+        form.addRow("Input behavior", self.clear_input_checkbox)
+
+        self.persona_input = QTextEdit()
+        self.persona_input.setMinimumHeight(220)
+        self.persona_input.setPlainText(str(config.get("persona_prompt", "") or ""))
+        form.addRow("Persona prompt (configurable)", self.persona_input)
+
         root.addLayout(form)
+
+        self.readiness_label = QLabel(str(config.get("readiness_status", "") or ""))
+        self.readiness_label.setWordWrap(True)
+        root.addWidget(self.readiness_label)
 
         privacy_note = QLabel(
             "Free Tier privacy note: prompts and answers can be used by provider for model improvement. "
@@ -92,6 +106,8 @@ class SettingsDialog(QDialog):
             "model": model,
             "request_timeout_seconds": int(self.timeout_input.value()),
             "max_output_tokens": int(self.max_tokens_input.value()),
+            "clear_input_on_next_card": bool(self.clear_input_checkbox.isChecked()),
+            "persona_prompt": self.persona_input.toPlainText().strip(),
         }
         self._controller.apply_settings_from_dialog(payload)
         self.accept()

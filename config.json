@@ -4,5 +4,6 @@
   "model": "gemini-3.1-flash-lite-preview",
   "request_timeout_seconds": 30,
   "temperature": 0.1,
-  "max_output_tokens": 1024
+  "max_output_tokens": 1024,
+  "clear_input_on_next_card": true
 }

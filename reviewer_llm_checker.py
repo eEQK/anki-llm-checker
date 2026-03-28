@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 import threading
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,81 +24,59 @@ ADDON_ROOT = Path(__file__).resolve().parent
 ADDON_DISPLAY_NAME = "Anki LLM Checker"
 POLL_INTERVAL_MS = 150
 
-DEFAULT_CONFIG = {
+CONFIG_FILE_FALLBACK = {
     "enabled": True,
     "api_key": "",
-    "model": "gemini-3.1-flash-lite-preview",
-    "request_timeout_seconds": 30,
-    "temperature": 0.1,
-    "max_output_tokens": 1024,
+    "model": "",
+    "request_timeout_seconds": 1,
+    "temperature": 1,
+    "max_output_tokens": 1,
+    "clear_input_on_next_card": True,
 }
 
-CKE_SYSTEM_INSTRUCTION = (
-    "Dzialaj jako surowy egzaminator CKE dla biologii i chemii (Formula 2015), "
-    "ze szczegolnym naciskiem na zadania typu Wyjasnij. "
-    "Oceniaj merytorycznie, bez tolerancji dla bledow.\n"
-    "Reguly oceniania:\n"
-    "1) Wymagaj pelnego ciagu przyczynowo-skutkowego (A -> B -> C). Brak ogniwa = odpowiedz niepelna.\n"
-    "2) Wymagaj terminologii zgodnej z podstawa programowa. (w granicy rozsądku - bez zbytnio specjalistycznej terminologii)\n"
-    "3) Jeden blad merytoryczny dyskwalifikuje odpowiedz.\n"
-    "4) Ignoruj lanie wody i ozdobniki; licz sie tylko konkret.\n"
-    "5) Gdy odpowiedz jest niejednoznaczna, oceniaj rygorystycznie.\n"
-    "5) Jeżeli typowy egzaminator na conajmniej 90% zaliczyłby odpowiedź - zalicz ją też.\n"
-    "WYNIK MUSI BYC TYLKO JSON zgodny z kontraktem:\n"
-    "{\n"
-    '  "verdict": "PASS" albo "FAIL",\n'
-    '  "missing_elements": ["konkretne braki merytoryczne"],\n'
-    '  "one_sentence_feedback": "jedno krotkie zdanie po polsku"\n'
-    "}\n"
+DEFAULT_PERSONA_PROMPT = (
+    "Dzialaj jako surowy egzaminator CKE oceniajacy arkusze maturalne z biologii i chemii (Formula 2023), "
+    "ze szczegolnym naciskiem na zadania typu 'Wyjasnij'.\n"
+    "Zasady oceniania:\n"
+    "- Sprawdzaj pelny ciag przyczynowo-skutkowy (A -> B -> C). Brak ogniwa = odpowiedz niepelna.\n"
+    "- Wymagaj terminologii biologicznej/chemicznej zgodnej z podstawa programowa.\n"
+    "- Jeden blad merytoryczny dyskwalifikuje cale wyjasnienie.\n"
+    "- Ignoruj lanie wody. Liczy sie konkret.\n"
+    "- Jesli egzaminator CKE zaliczylby zadanie na ponad 90% - zalicz tez.\n"
+    "Tabela czasownikow operacyjnych CKE:\n"
+    "- Podaj, wymien: podaj nazwe lub nazwy bez opisu, uzasadnienia i wyjasnienia.\n"
+    "- Oblicz: wykonaj obliczenia, podaj wynik z odpowiednia dokladnoscia i jednostka.\n"
+    "- Okresl, przedstaw: zwiezle przedstaw istote procesu/zjawiska lub przyczyne bez nadmiaru szczegolow.\n"
+    "- Opisz: opisz budowe lub przebieg procesu/zjawiska bez wyjasniania przyczyn.\n"
+    "- Uzasadnij: podaj argumenty merytoryczne odnoszace sie do materialu zrodlowego lub wiedzy.\n"
+    "- Rozstrzygnij i uzasadnij: wybierz jedna odpowiedz i uzasadnij wybor.\n"
+    "- Wykaz, udowodnij: wykaz zaleznosc miedzy faktami (np. przyczyna-skutek, budowa-funkcja).\n"
+    "- Wyjasnij: pokaz przyczyne, skutek i droge od przyczyny do skutku.\n"
+    "- Narysuj, skonstruuj: przygotuj samoobjasnialny schemat/rysunek/wykres/tabele.\n"
+    "- Zaprojektuj: przedstaw plan doswiadczenia lub obserwacji zgodny z metodologia badan.\n"
+    "- Sformuluj hipoteze/problem badawczy/wniosek: sformuluj zgodnie z obiektem lub procesem badanym.\n"
+    "Badz rygorystyczny i konkretny."
 )
 
-OPERATIONAL_VERB_RULES: list[tuple[str, str]] = [
-    (
-        "sformuluj hipoteze",
-        "Sformuluj hipoteze/problem/wniosek odnoszacy sie do obiektu lub procesu badanego.",
-    ),
-    ("problem badawczy", "Sformuluj problem badawczy precyzyjnie i sprawdzalnie."),
-    (
-        "rozstrzygnij i uzasadnij",
-        "Wybierz jedna odpowiedz i podaj poprawne uzasadnienie merytoryczne.",
-    ),
-    ("wykaz", "Wykaz zaleznosc miedzy faktami (np. przyczyna-skutek, budowa-funkcja)."),
-    ("udowodnij", "Udowodnij zaleznosc na podstawie faktow biologicznych/chemicznych."),
-    (
-        "wyjasnij",
-        "Pokaz przyczyne i skutek oraz droge przejscia od przyczyny do skutku.",
-    ),
-    (
-        "uzasadnij",
-        "Podaj trafne argumenty merytoryczne powiazane z materialem lub wiedza przedmiotowa.",
-    ),
-    ("okresl", "Podaj zwiezla istote zjawiska/procesu bez zbednych szczegolow."),
-    ("przedstaw", "Podaj zwiezla istote zjawiska/procesu bez zbednych szczegolow."),
-    ("opisz", "Krotko opisz budowe/przebieg procesu, bez wyjasniania przyczyn."),
-    (
-        "oblicz",
-        "Wykonaj poprawne obliczenia i podaj wynik z jednostka i odpowiednia dokladnoscia.",
-    ),
-    ("podaj", "Podaj nazwe/nazwy bez opisu i bez uzasadnienia."),
-    ("wymien", "Podaj nazwe/nazwy bez opisu i bez uzasadnienia."),
-    (
-        "narysuj",
-        "Forma odpowiedzi to poprawny i samoobjasnialny schemat/rysunek/wykres/tabela.",
-    ),
-    (
-        "skonstruuj",
-        "Forma odpowiedzi to poprawny i samoobjasnialny schemat/rysunek/wykres/tabela.",
-    ),
-    (
-        "zaprojektuj",
-        "Przedstaw plan doswiadczenia/obserwacji zgodny z metodologia badan.",
-    ),
-]
+IMMUTABLE_OUTPUT_CONTRACT_EN = (
+    "Output requirements (always enforce):\n"
+    "YOU MUST RETURN ONLY JSON matching exactly this schema:\n"
+    "{\n"
+    '  "verdict": "PASS" or "FAIL",\n'
+    '  "missing_elements": ["specific missing factual elements"],\n'
+    '  "one_sentence_feedback": "one short sentence in Polish"\n'
+    "}\n"
+    "No markdown. No extra text. No extra keys.\n"
+    "If the answer is only partial, return FAIL.\n"
+    "If there is any factual error, return FAIL.\n"
+)
 
 
-def _normalize_for_match(text: str) -> str:
-    normalized = unicodedata.normalize("NFD", str(text or "").lower())
-    return "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
 
 
 class ReviewerLLMCheckerController:
@@ -154,7 +131,7 @@ class ReviewerLLMCheckerController:
             try:
                 payload = json.loads(urllib.parse.unquote(payload_raw))
             except Exception:
-                self._enqueue_error(None, "Nie udało się odczytać danych wejściowych.")
+                self._enqueue_error(None, "Failed to parse input data.")
                 return (True, None)
 
             request_id = str(payload.get("requestId", "") or "").strip()
@@ -162,7 +139,7 @@ class ReviewerLLMCheckerController:
             if not request_id:
                 return (True, None)
             if not answer:
-                self._enqueue_error(request_id, "Wpisz odpowiedź przed sprawdzeniem.")
+                self._enqueue_error(request_id, "Type an answer before checking.")
                 return (True, None)
 
             self._start_async_check(request_id=request_id, user_answer=answer)
@@ -173,12 +150,12 @@ class ReviewerLLMCheckerController:
     def on_reviewer_did_show_question(self, card: Any) -> None:
         reviewer = getattr(mw, "reviewer", None)
         self._review_web = getattr(reviewer, "web", None) if reviewer else None
-        self._push_context_state()
+        self._push_context_state(transition="new_card")
 
     def on_reviewer_did_show_answer(self, card: Any) -> None:
         reviewer = getattr(mw, "reviewer", None)
         self._review_web = getattr(reviewer, "web", None) if reviewer else None
-        self._push_context_state()
+        self._push_context_state(transition="same_card")
 
     def _register_web_exports(self) -> None:
         try:
@@ -205,7 +182,7 @@ class ReviewerLLMCheckerController:
 
     def _open_settings_dialog(self) -> None:
         open_settings_dialog(self)
-        self._push_context_state()
+        self._push_context_state(transition="same_card")
 
     def _start_timer(self) -> None:
         self._timer = mw.progress.timer(POLL_INTERVAL_MS, self._on_tick, repeat=True)
@@ -224,21 +201,25 @@ class ReviewerLLMCheckerController:
     def _start_async_check(self, request_id: str, user_answer: str) -> None:
         config = self._load_config()
         if not bool(config.get("enabled", True)):
-            self._enqueue_error(request_id, "Plugin jest wyłączony w ustawieniach.")
+            self._enqueue_error(request_id, "Plugin is disabled in Settings.")
             return
 
         api_key = str(config.get("api_key", "") or "").strip()
         if not api_key:
-            self._enqueue_error(request_id, "Brak API key. Otwórz ustawienia pluginu.")
+            self._enqueue_error(request_id, "API key is missing. Open plugin settings.")
             return
 
         reviewer = getattr(mw, "reviewer", None)
         card = getattr(reviewer, "card", None) if reviewer else None
         if card is None:
-            self._enqueue_error(request_id, "Brak aktywnej karty do oceny.")
+            self._enqueue_error(request_id, "No active card available for evaluation.")
             return
 
         card_context = self._build_card_context(card)
+        persona_prompt = (
+            str(config.get("persona_prompt", "") or "").strip()
+            or DEFAULT_PERSONA_PROMPT
+        )
         self._deliver_to_web({"type": "started", "requestId": request_id})
 
         worker = threading.Thread(
@@ -247,6 +228,7 @@ class ReviewerLLMCheckerController:
                 "request_id": request_id,
                 "user_answer": user_answer,
                 "card_context": card_context,
+                "persona_prompt": persona_prompt,
                 "config": config,
             },
             daemon=True,
@@ -259,11 +241,14 @@ class ReviewerLLMCheckerController:
         request_id: str,
         user_answer: str,
         card_context: dict[str, Any],
+        persona_prompt: str,
         config: dict[str, Any],
     ) -> None:
         try:
             prompt = self._build_prompt(
-                user_answer=user_answer, card_context=card_context
+                user_answer=user_answer,
+                card_context=card_context,
+                persona_prompt=persona_prompt,
             )
             result = self._call_gemini(prompt=prompt, config=config)
             self._result_queue.put(
@@ -289,10 +274,6 @@ class ReviewerLLMCheckerController:
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent?key={key_q}"
 
         payload = {
-            "systemInstruction": {
-                "role": "system",
-                "parts": [{"text": CKE_SYSTEM_INSTRUCTION}],
-            },
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": temperature,
@@ -317,16 +298,16 @@ class ReviewerLLMCheckerController:
             detail = self._extract_http_error(response_text)
             raise RuntimeError(f"Gemini API error ({err.code}): {detail}") from err
         except urllib.error.URLError as err:
-            raise RuntimeError(f"Błąd połączenia z Gemini API: {err.reason}") from err
+            raise RuntimeError(f"Connection error to Gemini API: {err.reason}") from err
 
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as err:
-            raise RuntimeError("Gemini API zwróciło niepoprawny JSON.") from err
+            raise RuntimeError("Gemini API returned invalid JSON.") from err
 
         text = self._extract_candidate_text(data)
         if not text:
-            raise RuntimeError("Gemini API nie zwróciło treści odpowiedzi.")
+            raise RuntimeError("Gemini API returned an empty response.")
         return self._parse_llm_result(text)
 
     def _extract_http_error(self, response_text: str) -> str:
@@ -371,16 +352,14 @@ class ReviewerLLMCheckerController:
         except json.JSONDecodeError:
             match = re.search(r"\{.*\}", text, flags=re.DOTALL)
             if not match:
-                raise RuntimeError(
-                    "Model zwrócił odpowiedź w nieobsługiwanym formacie."
-                )
+                raise RuntimeError("Model returned an unsupported response format.")
             try:
                 parsed = json.loads(match.group(0))
             except json.JSONDecodeError as err:
-                raise RuntimeError("Model zwrócił niepoprawny JSON wyniku.") from err
+                raise RuntimeError("Model returned invalid result JSON.") from err
 
         if not isinstance(parsed, dict):
-            raise RuntimeError("Model zwrócił wynik w niepoprawnym formacie.")
+            raise RuntimeError("Model returned a result in an invalid format.")
 
         verdict = self._normalize_verdict(parsed)
         missing_raw = parsed.get("missing_elements")
@@ -400,7 +379,7 @@ class ReviewerLLMCheckerController:
             or ""
         ).strip()
         if not feedback:
-            feedback = "Brak dodatkowego komentarza od modelu."
+            feedback = "No additional feedback from the model."
 
         return {
             "verdict": verdict,
@@ -439,57 +418,33 @@ class ReviewerLLMCheckerController:
             return "FAIL"
         return "FAIL"
 
-    def _build_prompt(self, *, user_answer: str, card_context: dict[str, Any]) -> str:
+    def _build_prompt(
+        self, *, user_answer: str, card_context: dict[str, Any], persona_prompt: str
+    ) -> str:
         fields = card_context.get("note_fields") or {}
         if isinstance(fields, dict):
             field_lines = [f"- {name}: {value}" for name, value in fields.items()]
         else:
             field_lines = []
 
-        fields_block = "\n".join(field_lines) if field_lines else "- (brak pól)"
+        fields_block = (
+            "\n".join(field_lines) if field_lines else "- (no note fields found)"
+        )
 
         question_text = str(card_context.get("question_text", "") or "").strip()
         deck_name = str(card_context.get("deck_name", "") or "").strip()
-        detected_verb, detected_rule = self._detect_operational_verb(question_text)
-        operational_guide = "\n".join(
-            f"- {verb}: {rule}" for verb, rule in OPERATIONAL_VERB_RULES
-        )
 
         return (
-            "Kontekst zadania maturalnego CKE.\n"
-            f"Talia: {deck_name}\n"
-            f"Pytanie (tekst karty): {question_text}\n\n"
-            f"Wykryty czasownik operacyjny: {detected_verb}\n"
-            f"Regula dla wykrytego czasownika: {detected_rule}\n\n"
-            "Tabela czasownikow operacyjnych CKE (uzyj jako dodatkowej rubryki):\n"
-            f"{operational_guide}\n\n"
-            "Wszystkie pola notatki (nazwa pola + wartosc):\n"
+            "Configurable persona instructions (Polish):\n"
+            f"{persona_prompt}\n\n"
+            "Task context:\n"
+            f"Deck: {deck_name}\n"
+            f"Question (card text): {question_text}\n\n"
+            "All note fields (field name + value):\n"
             f"{fields_block}\n\n"
-            "Odpowiedz uzytkownika:\n"
+            "User answer:\n"
             f"{user_answer}\n\n"
-            "Zwracaj TYLKO JSON (bez markdown) o strukturze:\n"
-            "{\n"
-            '  "verdict": "PASS" albo "FAIL",\n'
-            '  "missing_elements": ["brakujace slowo kluczowe, etap mechanizmu albo ogniwo A->B->C"],\n'
-            '  "one_sentence_feedback": "jedno krotkie zdanie po polsku"\n'
-            "}\n\n"
-            "Reguly:\n"
-            "- PASS gdy sens odpowiedzi pokrywa kluczowe wymagania.\n"
-            "- Odpowiedz CZESCIOWA traktuj jako FAIL.\n"
-            "- Jeden blad merytoryczny powoduje FAIL.\n"
-            "- missing_elements ma zawierac tylko konkretne braki, bez dygresji.\n"
-            "- one_sentence_feedback ma byc pojedynczym zdaniem.\n"
-            "- Jezeli brakow nie ma, zwroc pusta tablice missing_elements.\n"
-        )
-
-    def _detect_operational_verb(self, question_text: str) -> tuple[str, str]:
-        normalized_question = _normalize_for_match(question_text)
-        for verb, rule in OPERATIONAL_VERB_RULES:
-            if verb in normalized_question:
-                return (verb, rule)
-        return (
-            "nie wykryto jednoznacznie",
-            "Stosuj najblizsza regule z tabeli czasownikow operacyjnych.",
+            f"{IMMUTABLE_OUTPUT_CONTRACT_EN}"
         )
 
     def _build_card_context(self, card: Any) -> dict[str, Any]:
@@ -529,7 +484,7 @@ class ReviewerLLMCheckerController:
         text = re.sub(r"\s+", " ", text)
         return text.strip()
 
-    def _push_context_state(self) -> None:
+    def _push_context_state(self, transition: str = "same_card") -> None:
         config = self._load_config()
         reviewer = getattr(mw, "reviewer", None)
         card = getattr(reviewer, "card", None) if reviewer else None
@@ -548,6 +503,10 @@ class ReviewerLLMCheckerController:
                 "hasApiKey": bool(str(config.get("api_key", "") or "").strip()),
                 "cardId": card_id,
                 "model": str(config.get("model", "") or ""),
+                "clearInputOnNextCard": bool(
+                    config.get("clear_input_on_next_card", True)
+                ),
+                "transition": transition,
             }
         )
 
@@ -579,7 +538,9 @@ class ReviewerLLMCheckerController:
             pass
 
     def get_config_for_dialog(self) -> dict[str, Any]:
-        return self._load_config()
+        config = self._load_config()
+        config["readiness_status"] = self._build_readiness_status(config)
+        return config
 
     def apply_settings_from_dialog(self, updates: dict[str, Any]) -> None:
         config = self._load_config()
@@ -587,9 +548,17 @@ class ReviewerLLMCheckerController:
         normalized = self._normalize_config(config)
         self._save_config(normalized)
 
+    def _config_defaults(self) -> dict[str, Any]:
+        defaults = dict(CONFIG_FILE_FALLBACK)
+        file_config = _read_json(ADDON_ROOT / "config.json")
+        if isinstance(file_config, dict):
+            defaults.update(file_config)
+        defaults.pop("persona_prompt", None)
+        return defaults
+
     def _load_config(self) -> dict[str, Any]:
         raw = mw.addonManager.getConfig(ADDON_PACKAGE) or {}
-        merged = dict(DEFAULT_CONFIG)
+        merged = self._config_defaults()
         if isinstance(raw, dict):
             merged.update(raw)
         return self._normalize_config(merged)
@@ -599,35 +568,72 @@ class ReviewerLLMCheckerController:
         mw.addonManager.writeConfig(ADDON_PACKAGE, config)
 
     def _normalize_config(self, config: dict[str, Any]) -> dict[str, Any]:
-        normalized = dict(DEFAULT_CONFIG)
-        normalized["enabled"] = bool(config.get("enabled", True))
-        normalized["api_key"] = str(config.get("api_key", "") or "").strip()
+        defaults = self._config_defaults()
+        normalized: dict[str, Any] = {}
+
+        normalized["enabled"] = bool(
+            config.get("enabled", defaults.get("enabled", True))
+        )
+        normalized["api_key"] = str(
+            config.get("api_key", defaults.get("api_key", "")) or ""
+        ).strip()
+        normalized["clear_input_on_next_card"] = bool(
+            config.get(
+                "clear_input_on_next_card",
+                defaults.get("clear_input_on_next_card", True),
+            )
+        )
+        normalized["persona_prompt"] = (
+            str(
+                config.get("persona_prompt", DEFAULT_PERSONA_PROMPT)
+                or DEFAULT_PERSONA_PROMPT
+            ).strip()
+            or DEFAULT_PERSONA_PROMPT
+        )
 
         model = str(
-            config.get("model", "gemini-3.1-flash-lite-preview")
+            config.get("model", defaults.get("model", "gemini-3.1-flash-lite-preview"))
             or "gemini-3.1-flash-lite-preview"
         ).strip()
         normalized["model"] = model or "gemini-3.1-flash-lite-preview"
 
         try:
-            timeout = int(config.get("request_timeout_seconds", 30) or 30)
+            timeout = int(
+                config.get(
+                    "request_timeout_seconds",
+                    defaults.get("request_timeout_seconds", 30),
+                )
+                or 30
+            )
         except Exception:
-            timeout = 30
+            timeout = int(defaults.get("request_timeout_seconds", 30) or 30)
         normalized["request_timeout_seconds"] = max(5, min(120, timeout))
 
         try:
-            temperature = float(config.get("temperature", 0.1) or 0.1)
+            temperature = float(
+                config.get("temperature", defaults.get("temperature", 0.1)) or 0.1
+            )
         except Exception:
-            temperature = 0.1
+            temperature = float(defaults.get("temperature", 0.1) or 0.1)
         normalized["temperature"] = max(0.0, min(1.0, temperature))
 
         try:
-            max_tokens = int(config.get("max_output_tokens", 1024) or 1024)
+            max_tokens = int(
+                config.get("max_output_tokens", defaults.get("max_output_tokens", 1024))
+                or 1024
+            )
         except Exception:
-            max_tokens = 1024
+            max_tokens = int(defaults.get("max_output_tokens", 1024) or 1024)
         normalized["max_output_tokens"] = max(64, min(4096, max_tokens))
 
         return normalized
+
+    def _build_readiness_status(self, config: dict[str, Any]) -> str:
+        if not bool(config.get("enabled", True)):
+            return "Plugin is disabled in Settings."
+        if not str(config.get("api_key", "") or "").strip():
+            return "API key is missing — set your key to use answer checking."
+        return "Ready to check answers."
 
     def _web_asset_url(self, *parts: str) -> str:
         return f"/_addons/{ADDON_PACKAGE}/{'/'.join(parts)}"

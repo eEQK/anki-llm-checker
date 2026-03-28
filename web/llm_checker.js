@@ -9,6 +9,7 @@
     hasApiKey: false,
     currentCardId: null,
     activeRequestId: null,
+    clearInputOnNextCard: true,
   };
 
   const refs = {
@@ -19,7 +20,6 @@
     checkBtn: null,
     clearBtn: null,
     settingsBtn: null,
-    status: null,
     verdict: null,
     missing: null,
     feedback: null,
@@ -40,15 +40,14 @@
       <button type="button" class="anki-llm-checker-toggle">LLM Check</button>
       <div class="anki-llm-checker-panel anki-llm-checker-hidden">
         <div class="anki-llm-checker-header">
-          <div class="anki-llm-checker-title">Optional answer check</div>
+          <div class="anki-llm-checker-title">Answer check</div>
           <button type="button" class="anki-llm-checker-settings">Settings</button>
         </div>
-        <textarea class="anki-llm-checker-input" placeholder="Wpisz swoją odpowiedź (opcjonalnie)..."></textarea>
+        <textarea class="anki-llm-checker-input" placeholder="Type your answer..."></textarea>
         <div class="anki-llm-checker-actions">
-          <button type="button" class="anki-llm-checker-check">Sprawdź</button>
-          <button type="button" class="anki-llm-checker-clear">Wyczyść</button>
+          <button type="button" class="anki-llm-checker-check">Check</button>
+          <button type="button" class="anki-llm-checker-clear">Clear</button>
         </div>
-        <div class="anki-llm-checker-status"></div>
         <div class="anki-llm-checker-result anki-llm-checker-hidden">
           <div class="anki-llm-checker-verdict"></div>
           <ul class="anki-llm-checker-missing"></ul>
@@ -66,7 +65,6 @@
     refs.checkBtn = byClass("anki-llm-checker-check");
     refs.clearBtn = byClass("anki-llm-checker-clear");
     refs.settingsBtn = byClass("anki-llm-checker-settings");
-    refs.status = byClass("anki-llm-checker-status");
     refs.verdict = byClass("anki-llm-checker-verdict");
     refs.missing = byClass("anki-llm-checker-missing");
     refs.feedback = byClass("anki-llm-checker-feedback");
@@ -86,7 +84,6 @@
       refs.input.value = "";
       state.activeRequestId = null;
       clearResult();
-      setStatus("Wyczyściłem wpis.");
     });
 
     sendMessage("anki-llm-checker:refresh-context");
@@ -101,17 +98,17 @@
   function onCheck() {
     const answer = String(refs.input.value || "").trim();
     if (!answer) {
-      setStatus("Wpisz odpowiedź przed sprawdzeniem.");
+      setStatus("Type an answer before checking.");
       return;
     }
 
     if (!state.hasApiKey) {
-      setStatus("Brak API key. Otwórz Settings.");
+      setStatus("API key is missing. Open Settings.");
       return;
     }
 
     if (!state.enabled) {
-      setStatus("Plugin jest wyłączony w ustawieniach.");
+      setStatus("Plugin is disabled in Settings.");
       return;
     }
 
@@ -119,7 +116,6 @@
     state.activeRequestId = requestId;
     setPending(true);
     clearResult();
-    setStatus("Sprawdzanie odpowiedzi...");
 
     const payload = encodeURIComponent(JSON.stringify({ requestId, answer }));
     sendMessage(`anki-llm-checker:check:${payload}`);
@@ -131,7 +127,8 @@
   }
 
   function setStatus(message) {
-    refs.status.textContent = String(message || "");
+    // Status is handled in settings dialog in this version.
+    void message;
   }
 
   function clearResult() {
@@ -155,14 +152,14 @@
     const resultRoot = refs.verdict.closest(".anki-llm-checker-result");
     resultRoot.classList.remove("anki-llm-checker-hidden");
 
-    refs.verdict.textContent = `Wynik: ${verdict}`;
+    refs.verdict.textContent = `Verdict: ${verdict}`;
     refs.verdict.classList.toggle("pass", verdict === "PASS");
     refs.verdict.classList.toggle("fail", verdict === "FAIL");
 
     refs.missing.innerHTML = "";
     if (missing.length === 0) {
       const li = document.createElement("li");
-      li.textContent = "Brak wykrytych braków.";
+      li.textContent = "No missing elements detected.";
       refs.missing.appendChild(li);
     } else {
       for (const item of missing) {
@@ -172,7 +169,7 @@
       }
     }
 
-    refs.feedback.textContent = feedback || "Brak dodatkowego komentarza.";
+    refs.feedback.textContent = feedback || "No additional feedback.";
   }
 
   function handleContext(event) {
@@ -180,22 +177,26 @@
     state.enabled = !!event.enabled;
     state.hasApiKey = !!event.hasApiKey;
     state.currentCardId = event.cardId == null ? null : Number(event.cardId);
+    state.clearInputOnNextCard = event.clearInputOnNextCard !== false;
 
     if (!state.enabled) {
-      setStatus("Plugin wyłączony. Możesz włączyć go w Settings.");
+      setStatus("Plugin is disabled. You can enable it in Settings.");
       return;
     }
 
     if (!state.hasApiKey) {
-      setStatus("Ustaw API key w Settings, aby użyć sprawdzania LLM.");
+      setStatus("Set your API key in Settings to use LLM checks.");
     } else {
-      setStatus("Gotowe do sprawdzenia odpowiedzi.");
+      setStatus("Ready to check answers.");
     }
 
     if (previousCardId !== state.currentCardId) {
       state.activeRequestId = null;
       setPending(false);
       clearResult();
+      if (state.clearInputOnNextCard && event.transition === "new_card") {
+        refs.input.value = "";
+      }
     }
   }
 
@@ -216,19 +217,19 @@
 
     if (event.type === "started") {
       setPending(true);
-      setStatus("Sprawdzanie odpowiedzi...");
+      setStatus("Checking answer...");
       return;
     }
 
     if (event.type === "error") {
       setPending(false);
-      setStatus(String(event.error || "Wystąpił błąd podczas sprawdzania."));
+      setStatus(String(event.error || "An error occurred while checking."));
       return;
     }
 
     if (event.type === "result") {
       setPending(false);
-      setStatus("Gotowe.");
+      setStatus("Done.");
       showResult(event.result || {});
     }
   }
