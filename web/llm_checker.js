@@ -25,6 +25,17 @@
     feedback: null,
   };
 
+  const isMacPlatform = (() => {
+    try {
+      const platform = String(navigator.platform || "").toLowerCase();
+      return platform.includes("mac");
+    } catch (_error) {
+      return false;
+    }
+  })();
+
+  const submitShortcutLabel = isMacPlatform ? "⌘⏎" : "Ctrl+Enter";
+
   function byClass(className) {
     return refs.root ? refs.root.querySelector(`.${className}`) : null;
   }
@@ -45,7 +56,7 @@
         </div>
         <textarea class="anki-llm-checker-input" placeholder="Type your answer..."></textarea>
         <div class="anki-llm-checker-actions">
-          <button type="button" class="anki-llm-checker-check">Check</button>
+          <button type="button" class="anki-llm-checker-check">Check (${submitShortcutLabel})</button>
           <button type="button" class="anki-llm-checker-clear">Clear</button>
         </div>
         <div class="anki-llm-checker-result anki-llm-checker-hidden">
@@ -79,6 +90,7 @@
     });
 
     refs.checkBtn.addEventListener("click", onCheck);
+    refs.input.addEventListener("keydown", onInputKeyDown);
 
     refs.clearBtn.addEventListener("click", () => {
       refs.input.value = "";
@@ -119,6 +131,22 @@
 
     const payload = encodeURIComponent(JSON.stringify({ requestId, answer }));
     sendMessage(`anki-llm-checker:check:${payload}`);
+  }
+
+  function onInputKeyDown(event) {
+    if (!event) {
+      return;
+    }
+    const isEnter = event.key === "Enter";
+    if (!isEnter) {
+      return;
+    }
+    const modifierPressed = isMacPlatform ? !!event.metaKey : !!event.ctrlKey;
+    if (!modifierPressed) {
+      return;
+    }
+    event.preventDefault();
+    onCheck();
   }
 
   function setPending(isPending) {
