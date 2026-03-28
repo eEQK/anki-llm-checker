@@ -2,10 +2,37 @@
 
 Simple Anki add-on for optional free-text answer checking with Google AI Studio (Gemini API).
 
+## Quick start
+
+1. Install the add-on in Anki:
+
+   - AnkiWeb add-on ID: `696252875`
+   - Or install from local files with `./install_to_anki.sh` / `.\install_to_anki.ps1`.
+
+2. Generate a Google AI Studio API key:
+
+   - Open `https://aistudio.google.com/`.
+   - Sign in with your Google account.
+   - Go to **Get API key** (or API keys section), then create a new key.
+   - Copy the key.
+   - Optional video guide for API key generation: https://www.youtube.com/watch?v=VPOSSQI-aJ4
+
+3. Configure the add-on:
+
+   - In Anki: `Tools -> Anki LLM Checker Settings`.
+   - Paste your API key.
+   - Set your preferred model/options.
+   - Edit your own system/persona prompt.
+
+4. Start reviewing:
+   - Open any deck.
+   - Use the `LLM Check` panel in review mode.
+   - Type your answer and press `Check`.
+
 ## What v1 does
 
 - Adds a small floating panel in review mode (`LLM Check`).
-- Lets you type your own answer in an optional text input.
+- Lets you type your own answer in a text input.
 - Sends your answer + **all note fields with field names** to Gemini.
 - Returns:
   - `PASS` / `FAIL`
@@ -17,22 +44,15 @@ Simple Anki add-on for optional free-text answer checking with Google AI Studio 
 
 Google AI Studio Free Tier may use submitted data for model improvement. Do not send highly sensitive personal or confidential data.
 
-## Configure
+### Install
 
-1. Open Anki.
-2. Go to `Tools -> Anki LLM Checker Settings`.
-3. Paste your API key.
-4. Optionally change model (default: `gemini-3.1-flash-lite-preview`) and timeout.
-
-## Install (macOS)
+macOS/Linux:
 
 ```sh
 ./install_to_anki.sh
 ```
 
-Then restart Anki.
-
-## Install (Windows)
+Windows:
 
 ```powershell
 .\install_to_anki.ps1
@@ -40,7 +60,7 @@ Then restart Anki.
 
 Then restart Anki.
 
-## Build `.ankiaddon`
+### Build `.ankiaddon`
 
 macOS/Linux:
 
