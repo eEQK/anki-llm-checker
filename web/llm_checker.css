@@ -1,0 +1,127 @@
+.anki-llm-checker-root {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9999;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e8edf5;
+}
+
+.anki-llm-checker-toggle {
+  border: 1px solid #3e495b;
+  background: #1f2735;
+  color: #e8edf5;
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.anki-llm-checker-panel {
+  width: 320px;
+  margin-top: 10px;
+  border: 1px solid #3e495b;
+  background: rgba(20, 25, 34, 0.96);
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.anki-llm-checker-hidden {
+  display: none;
+}
+
+.anki-llm-checker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.anki-llm-checker-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.anki-llm-checker-settings {
+  border: 1px solid #46526a;
+  background: #2a3345;
+  color: #d8e1ee;
+  border-radius: 7px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.anki-llm-checker-input {
+  width: 100%;
+  min-height: 82px;
+  border-radius: 8px;
+  border: 1px solid #4a556c;
+  background: #101621;
+  color: #eff3fa;
+  padding: 8px;
+  resize: vertical;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.anki-llm-checker-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.anki-llm-checker-check,
+.anki-llm-checker-clear {
+  border: 1px solid #495771;
+  background: #283349;
+  color: #e6edf8;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.anki-llm-checker-check[disabled],
+.anki-llm-checker-clear[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.anki-llm-checker-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #c3ccdb;
+}
+
+.anki-llm-checker-result {
+  margin-top: 10px;
+  border-top: 1px solid #39445a;
+  padding-top: 8px;
+}
+
+.anki-llm-checker-verdict {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.anki-llm-checker-verdict.pass {
+  color: #7ddc9e;
+}
+
+.anki-llm-checker-verdict.fail {
+  color: #f08c8c;
+}
+
+.anki-llm-checker-missing {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.anki-llm-checker-feedback {
+  margin: 0;
+  font-size: 12px;
+  color: #d5deed;
+}
