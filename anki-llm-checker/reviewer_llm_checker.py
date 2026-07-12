@@ -29,7 +29,8 @@ CONFIG_FILE_FALLBACK = {
     "api_key": "",
     "model": "",
     "request_timeout_seconds": 1,
-    "temperature": 1,
+    "temperature": 1.0,
+    "thinking_level": "off",
     "max_output_tokens": 1,
     "clear_input_on_next_card": True,
 }
@@ -266,7 +267,8 @@ class ReviewerLLMCheckerController:
         ).strip()
         api_key = str(config.get("api_key", "") or "").strip()
         timeout = int(config.get("request_timeout_seconds", 30) or 30)
-        temperature = float(config.get("temperature", 0.1) or 0.1)
+        temperature = float(config.get("temperature", 1.0) or 1.0)
+        thinking_level = str(config.get("thinking_level", "off") or "off").strip().lower()
         max_output_tokens = int(config.get("max_output_tokens", 1024) or 1024)
 
         model_path = urllib.parse.quote(model, safe="-._")
@@ -281,6 +283,10 @@ class ReviewerLLMCheckerController:
                 "responseMimeType": "application/json",
             },
         }
+
+        thinking_payload = self._thinking_config_for_model(model=model, level=thinking_level)
+        if thinking_payload is not None:
+            payload["generationConfig"]["thinkingConfig"] = thinking_payload
 
         body = json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(
@@ -590,6 +596,13 @@ class ReviewerLLMCheckerController:
             ).strip()
             or DEFAULT_PERSONA_PROMPT
         )
+        thinking_level_raw = str(
+            config.get("thinking_level", defaults.get("thinking_level", "off")) or "off"
+        ).strip().lower()
+        allowed_thinking_levels = {"off", "minimal", "low", "medium", "high"}
+        normalized["thinking_level"] = (
+            thinking_level_raw if thinking_level_raw in allowed_thinking_levels else "off"
+        )
 
         model = str(
             config.get("model", defaults.get("model", "gemini-3.1-flash-lite-preview"))
@@ -611,10 +624,10 @@ class ReviewerLLMCheckerController:
 
         try:
             temperature = float(
-                config.get("temperature", defaults.get("temperature", 0.1)) or 0.1
+                config.get("temperature", defaults.get("temperature", 1.0)) or 1.0
             )
         except Exception:
-            temperature = float(defaults.get("temperature", 0.1) or 0.1)
+            temperature = float(defaults.get("temperature", 1.0) or 1.0)
         normalized["temperature"] = max(0.0, min(1.0, temperature))
 
         try:
@@ -627,6 +640,17 @@ class ReviewerLLMCheckerController:
         normalized["max_output_tokens"] = max(64, min(4096, max_tokens))
 
         return normalized
+
+    def _thinking_config_for_model(self, *, model: str, level: str) -> dict[str, Any] | None:
+        if level == "off":
+            return None
+        model_name = str(model or "").lower()
+        if not model_name.startswith("gemini-3"):
+            return None
+        supported_levels = {"minimal", "low", "medium", "high"}
+        if level not in supported_levels:
+            return None
+        return {"thinkingLevel": level}
 
     def _build_readiness_status(self, config: dict[str, Any]) -> str:
         if not bool(config.get("enabled", True)):

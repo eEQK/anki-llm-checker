@@ -1,8 +1,29 @@
 param(
-    [string]$AddonFolderName = "anki_llm_checker"
+    [string]$PluginName = "anki-llm-checker",
+    [string]$AddonFolderName
 )
 
 $source = Split-Path -Parent $MyInvocation.MyCommand.Path
+$pluginDir = Join-Path $source $PluginName
+if (-not (Test-Path $pluginDir -PathType Container)) {
+    Write-Error "Plugin directory not found: $pluginDir"
+    Write-Host "Usage: .\install_to_anki.ps1 [-PluginName <plugin-dir>] [-AddonFolderName <anki-addon-folder-name>]"
+    exit 1
+}
+
+if (-not $AddonFolderName) {
+    $manifestPath = Join-Path $pluginDir "manifest.json"
+    if (Test-Path $manifestPath) {
+        $manifest = Get-Content -Path $manifestPath -Raw | ConvertFrom-Json
+        if ($manifest.package) {
+            $AddonFolderName = [string]$manifest.package
+        }
+    }
+    if (-not $AddonFolderName) {
+        $AddonFolderName = $PluginName
+    }
+}
+
 $ankiAddonsRoot = Join-Path $env:APPDATA "Anki2\addons21"
 $target = Join-Path $ankiAddonsRoot $AddonFolderName
 
@@ -15,17 +36,10 @@ if (-not (Test-Path $target)) {
     New-Item -ItemType Directory -Path $target | Out-Null
 }
 
-Get-ChildItem -Path $source -Force | Where-Object {
+Get-ChildItem -Path $pluginDir -Force | Where-Object {
     $_.Name -notin @(
-        ".git",
-        ".github",
-        ".gitignore",
         ".DS_Store",
-        "__pycache__",
-        "install_to_anki.sh",
-        "install_to_anki.ps1",
-        "build_ankiaddon.sh",
-        "build_ankiaddon.ps1"
+        "__pycache__"
     ) -and
     $_.Name -notlike "*.ankiaddon" -and
     $_.Name -notlike "*.zip"
@@ -97,5 +111,5 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "Installed add-on to: $target"
+Write-Host "Installed plugin '$PluginName' to: $target"
 Write-Host "Restart Anki to load the add-on."

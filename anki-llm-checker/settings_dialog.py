@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 from aqt.qt import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -12,6 +13,7 @@ from aqt.qt import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QDoubleSpinBox,
     QTextEdit,
     QVBoxLayout,
 )
@@ -53,6 +55,28 @@ class SettingsDialog(QDialog):
         self.timeout_input.setValue(int(config.get("request_timeout_seconds", 30) or 30))
         self.timeout_input.setSuffix(" s")
         form.addRow("Request timeout", self.timeout_input)
+
+        self.temperature_input = QDoubleSpinBox()
+        self.temperature_input.setRange(0.0, 1.0)
+        self.temperature_input.setDecimals(2)
+        self.temperature_input.setSingleStep(0.05)
+        self.temperature_input.setValue(float(config.get("temperature", 1.0) or 1.0))
+        form.addRow("Temperature", self.temperature_input)
+
+        self.thinking_level_input = QComboBox()
+        self.thinking_level_input.addItems(["off", "minimal", "low", "medium", "high"])
+        thinking_level = str(config.get("thinking_level", "off") or "off").lower()
+        index = self.thinking_level_input.findText(thinking_level)
+        if index >= 0:
+            self.thinking_level_input.setCurrentIndex(index)
+        form.addRow("Thinking level (Gemini 3)", self.thinking_level_input)
+
+        thinking_note = QLabel(
+            "Thinking level is applied only for models that support it (Gemini 3 family). "
+            "For unsupported models, it is ignored automatically."
+        )
+        thinking_note.setWordWrap(True)
+        form.addRow("", thinking_note)
 
         self.max_tokens_input = QSpinBox()
         self.max_tokens_input.setRange(64, 4096)
@@ -105,6 +129,8 @@ class SettingsDialog(QDialog):
             "api_key": self.api_key_input.text().strip(),
             "model": model,
             "request_timeout_seconds": int(self.timeout_input.value()),
+            "temperature": float(self.temperature_input.value()),
+            "thinking_level": str(self.thinking_level_input.currentText() or "off"),
             "max_output_tokens": int(self.max_tokens_input.value()),
             "clear_input_on_next_card": bool(self.clear_input_checkbox.isChecked()),
             "persona_prompt": self.persona_input.toPlainText().strip(),

@@ -1,25 +1,43 @@
 param(
-    [string]$OutputName = "anki_llm_checker.ankiaddon"
+    [string]$PluginName = "anki-llm-checker",
+    [string]$OutputName
 )
 
 $source = Split-Path -Parent $MyInvocation.MyCommand.Path
+$pluginDir = Join-Path $source $PluginName
+if (-not (Test-Path $pluginDir -PathType Container)) {
+    Write-Error "Plugin directory not found: $pluginDir"
+    Write-Host "Usage: .\build_ankiaddon.ps1 [-PluginName <plugin-dir>] [-OutputName <output-name.ankiaddon>]"
+    exit 1
+}
+
+if (-not $OutputName) {
+    $manifestPath = Join-Path $pluginDir "manifest.json"
+    if (Test-Path $manifestPath) {
+        $manifest = Get-Content -Path $manifestPath -Raw | ConvertFrom-Json
+        if ($manifest.package) {
+            $OutputName = "$($manifest.package).ankiaddon"
+        }
+    }
+    if (-not $OutputName) {
+        $OutputName = "$PluginName.ankiaddon"
+    }
+}
+
+if (-not $OutputName.EndsWith(".ankiaddon")) {
+    $OutputName = "$OutputName.ankiaddon"
+}
+
 $output = Join-Path $source $OutputName
-$staging = Join-Path $source ".ankiaddon-build"
+$stagingRoot = Join-Path $source ".ankiaddon-build"
+$staging = Join-Path $stagingRoot $PluginName
 $excludeNames = @(
-    ".ankiaddon-build",
-    ".git",
-    ".github",
-    ".gitignore",
     ".DS_Store",
-    "__pycache__",
-    "install_to_anki.sh",
-    "install_to_anki.ps1",
-    "build_ankiaddon.sh",
-    "build_ankiaddon.ps1"
+    "__pycache__"
 )
 
-if (Test-Path $staging) {
-    Remove-Item -Path $staging -Recurse -Force
+if (Test-Path $stagingRoot) {
+    Remove-Item -Path $stagingRoot -Recurse -Force
 }
 
 if (Test-Path $output) {
@@ -28,7 +46,7 @@ if (Test-Path $output) {
 
 New-Item -ItemType Directory -Path $staging | Out-Null
 
-Get-ChildItem -Path $source -Force | Where-Object {
+Get-ChildItem -Path $pluginDir -Force | Where-Object {
     $excludeNames -notcontains $_.Name -and
     $_.Name -notlike "*.ankiaddon" -and
     $_.Name -notlike "*.zip"
@@ -44,7 +62,7 @@ Get-ChildItem -Path $source -Force | Where-Object {
 $zipPath = [System.IO.Path]::ChangeExtension($output, ".zip")
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zipPath -Force
 Move-Item -Path $zipPath -Destination $output -Force
-Remove-Item -Path $staging -Recurse -Force
+Remove-Item -Path $stagingRoot -Recurse -Force
 
-Write-Host "Built package: $output"
+Write-Host "Built package for '$PluginName': $output"
 Write-Host "Upload this .ankiaddon file at https://ankiweb.net/shared/addons/"
